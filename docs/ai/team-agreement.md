@@ -21,10 +21,13 @@ Levels: **L0** no agent · **L1** agent suggests, human writes · **L2** agent w
 Rule of thumb: a change type goes one level up only when its check is cheap, independent of the agent, and runs every time.
 No type is at L4 yet: we have no CI that gates merges, so nothing here earns "agent merges".
 
-Shell edits of migrations: a `PreToolUse` check on `Bash` blocks write-like commands on `db/migrations`, and a `PostToolUse`
-check (`git diff` against `HEAD`) catches the rest after the command ran. Neither sees a change the agent committed, so
-reviewers still check the PR diff (merge base to PR head): `git diff --name-status main...HEAD -- db/migrations`
-shows only `A` lines and no symlinks (limits: `docs/ai/hook-evidence.md`).
+Shell edits of migrations: a `PreToolUse` check on `Bash` blocks write-like commands on `db/migrations`, and a
+`PostToolUse`/`PostToolUseFailure` check catches the rest after the command ran: `git diff` against `HEAD`, plus
+the commits the command added on the same branch (HEAD before → after, e.g. commit, amend or reset). It cannot see
+commits made outside the agent, so reviewers still check the PR diff (merge base to PR head):
+`git diff --name-status main...HEAD -- db/migrations` shows only `A` lines, and
+`git diff --summary main...HEAD -- db/migrations` shows no `mode 120000` (a symlink) and no mode change
+(limits: `docs/ai/hook-evidence.md`).
 
 Permissions (`.claude/settings.json`) match the command text: `.env` is denied to the file tools, to commands that name it
 (`cat .env`) and to any Bash command containing `.env`; recursive `rm` and force push are denied in their common spellings

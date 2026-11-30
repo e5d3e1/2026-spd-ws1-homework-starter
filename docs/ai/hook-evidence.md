@@ -11,10 +11,12 @@ If git cannot answer, the hook blocks (fail closed).
 Shell writes are covered by two more layers (sections 4-5):
 - the same hook also runs as `PreToolUse` on `Bash` and blocks a command that mentions `db/migrations` and looks like
   a write (redirect, `sed -i`, `tee`, `mv`/`cp`/`rm`, `find -delete`, `git checkout/restore/reset`, nested `bash -c`,
-  `$(...)`). The only allowed write is the exact revert `git checkout HEAD -- <paths in db/migrations>`;
-- `.claude/hooks/check-migrations-diff.mjs` runs as `PostToolUse` on `Bash`: it compares `db/migrations` with `HEAD`
-  (`git diff --name-status`) and exits 2 with the revert command when a committed migration was modified, deleted
-  or renamed, whatever tool did it (`python -c`, `patch`, a script).
+  `$(...)`). The only allowed write is the exact revert `git [-C <project root>] checkout HEAD -- <paths in db/migrations>`;
+- `.claude/hooks/check-migrations-diff.mjs` runs as `PostToolUse` and `PostToolUseFailure` on `Bash`: it compares
+  `db/migrations` with `HEAD` (`git diff --name-status`) and exits 2 with the revert command (`git -C <root> …`)
+  when a committed migration was modified, deleted or renamed, whatever tool did it (`python -c`, `patch`, a script).
+  A `PreToolUse` run (`--baseline`) records `HEAD` first; if the command moved `HEAD` on the same branch (commit, amend,
+  reset) and that changed a committed migration, it exits 2 and tells the agent to stop and report to the user.
 
 ## 1. Live Claude Code session (hook active)
 
@@ -105,8 +107,9 @@ non-ASCII and `'`; the printed revert command was run and the check returned 0 a
 - The Bash heuristic is a pattern match, not a shell parser: a write that does not mention `migrations` (a script, a glob
   like `db/migr*`) or uses a tool it does not know passes `PreToolUse`. Layer 5 catches those.
 - `PostToolUse` detects after the command ran; it cannot undo. The file stays changed until the agent or a human runs the revert.
-- It compares with `HEAD`, so a change the agent has already committed is not seen. Reviewers check the PR diff
-  (merge base to PR head): `git diff --name-status main...HEAD -- db/migrations` shows only `A` lines.
+- Commits are checked only within one agent `Bash` call (HEAD before → after on the same branch); commits made outside
+  the agent, or a branch switch, are not. Reviewers check the PR diff (merge base to PR head):
+  `git diff --name-status main...HEAD -- db/migrations` shows only `A` lines, `git diff --summary …` no `mode 120000`.
 - False positives: `cat > db/migrations/003_x.sql <<EOF` and read commands with unquoted write words (`grep -v install …`)
   are blocked; new migrations are created with the `Write` tool.
 - If a committed migration is a symlink to another file, an `Edit`/`Write` addressed directly to that target is blocked
