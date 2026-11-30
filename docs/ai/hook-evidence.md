@@ -108,9 +108,10 @@ non-ASCII and `'`; the printed revert command was run and the check returned 0 a
   like `db/migr*`) or uses a tool it does not know passes `PreToolUse`. Layer 5 catches those.
 - `PostToolUse` detects after the command ran; it cannot undo. The file stays changed until the agent or a human runs the revert.
 - Commits are checked only within one agent `Bash` call (HEAD before → after on the same branch); commits made outside
-  the agent, or a branch switch, are not. Reviewers check the PR diff (merge base to PR head) after
-  `git fetch origin main` (in a fork, the upstream remote): `git diff --name-status origin/main...HEAD -- db/migrations`
-  shows only `A` lines, `git diff --summary …` no `mode 120000`.
+  the agent, or a branch switch, are not. Reviewers check the PR diff (merge base to PR head) against the remote
+  of the repo the PR targets, `<base>` (`origin` in the team repo, the upstream remote in a fork): after
+  `git fetch <base> main`, `git diff --name-status <base>/main...HEAD -- db/migrations` shows only `A` lines and
+  `git diff --summary <base>/main...HEAD -- db/migrations` no `mode 120000`.
 - False positives: `cat > db/migrations/003_x.sql <<EOF` and read commands with unquoted write words (`grep -v install …`)
   are blocked; new migrations are created with the `Write` tool.
 - If a committed migration is a symlink to another file, an `Edit`/`Write` addressed directly to that target is blocked

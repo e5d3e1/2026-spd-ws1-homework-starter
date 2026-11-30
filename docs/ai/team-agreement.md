@@ -25,9 +25,10 @@ Shell edits of migrations: a `PreToolUse` check on `Bash` blocks write-like comm
 `PostToolUse`/`PostToolUseFailure` check catches the rest after the command ran: `git diff` against `HEAD`, plus
 the commits the command added on the same branch (HEAD before → after, e.g. commit, amend or reset). It cannot see
 commits made outside the agent, so reviewers still check the PR diff (merge base to PR head) against the fresh base,
-not a local `main` that may be behind: after `git fetch origin main` (in a fork, the upstream remote),
-`git diff --name-status origin/main...HEAD -- db/migrations` shows only `A` lines, and
-`git diff --summary origin/main...HEAD -- db/migrations` shows no `mode 120000` (a symlink) and no mode change
+not a local `main` that may be behind. `<base>` is the remote of the repo the PR targets (`origin` in the team repo,
+the upstream remote in a fork), the same in all three commands: after `git fetch <base> main`,
+`git diff --name-status <base>/main...HEAD -- db/migrations` shows only `A` lines, and
+`git diff --summary <base>/main...HEAD -- db/migrations` shows no `mode 120000` (a symlink) and no mode change
 (limits: `docs/ai/hook-evidence.md`).
 
 Permissions (`.claude/settings.json`) match the command text: `.env` is denied to the file tools, to commands that name it
