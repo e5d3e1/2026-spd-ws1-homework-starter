@@ -24,9 +24,10 @@ No type is at L4 yet: we have no CI that gates merges, so nothing here earns "ag
 Shell edits of migrations: a `PreToolUse` check on `Bash` blocks write-like commands on `db/migrations`, and a
 `PostToolUse`/`PostToolUseFailure` check catches the rest after the command ran: `git diff` against `HEAD`, plus
 the commits the command added on the same branch (HEAD before → after, e.g. commit, amend or reset). It cannot see
-commits made outside the agent, so reviewers still check the PR diff (merge base to PR head):
-`git diff --name-status main...HEAD -- db/migrations` shows only `A` lines, and
-`git diff --summary main...HEAD -- db/migrations` shows no `mode 120000` (a symlink) and no mode change
+commits made outside the agent, so reviewers still check the PR diff (merge base to PR head) against the fresh base,
+not a local `main` that may be behind: after `git fetch origin main` (in a fork, the upstream remote),
+`git diff --name-status origin/main...HEAD -- db/migrations` shows only `A` lines, and
+`git diff --summary origin/main...HEAD -- db/migrations` shows no `mode 120000` (a symlink) and no mode change
 (limits: `docs/ai/hook-evidence.md`).
 
 Permissions (`.claude/settings.json`) match the command text: `.env` is denied to the file tools, to commands that name it

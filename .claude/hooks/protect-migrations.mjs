@@ -33,18 +33,19 @@ function block(what, message) {
 
 // The one shell write we allow: `git [-C <project root>] checkout HEAD -- <paths in db/migrations>` as the whole command.
 // It restores committed content (the revert that check-migrations-diff.mjs asks for), so it cannot change a migration.
-// `-C` must name the project root itself (single-quoted or plain, no shell syntax), so paths resolve from the root
-// whatever the shell's current directory is.
+// `-C` must name the project root itself, so paths resolve from the root whatever the shell's current directory is.
+// It is plain (no shell syntax) or single-quoted the way check-migrations-diff.mjs prints it: '...' pieces joined
+// by \' for an apostrophe in the path ('/tmp/O'\''Brien'); it is decoded before the comparison.
 // No shell metacharacters, no newlines (a second command), no other revision than HEAD,
 // no `..`, and no name starting with `.` (bash expands `db/migrations/.*` to `db/migrations/..`).
 function isRevertToHead(cmd) {
   const m =
-    /^[ \t]*git(?:[ \t]+-C[ \t]+('[^'\n]*'|[^\s'"$`\\;&|<>(){}*?~]+))?[ \t]+checkout[ \t]+HEAD[ \t]+--((?:[ \t]+(?:'[^'\n]*'|"[^"$`\\\n]*"|[^\s'"]+))+)\s*$/.exec(
+    /^[ \t]*git(?:[ \t]+-C[ \t]+((?:'[^'\n]*'|\\')+|[^\s'"$`\\;&|<>(){}*?~]+))?[ \t]+checkout[ \t]+HEAD[ \t]+--((?:[ \t]+(?:'[^'\n]*'|"[^"$`\\\n]*"|[^\s'"]+))+)\s*$/.exec(
       cmd,
     );
   if (!m) return false;
   if (m[1] !== undefined) {
-    const dir = m[1].replace(/^'(.*)'$/, "$1");
+    const dir = /^['\\]/.test(m[1]) ? m[1].replace(/'([^']*)'|\\'/g, (_, piece) => piece ?? "'") : m[1];
     if (!path.isAbsolute(dir) || canonical(dir) !== canonical(process.env.CLAUDE_PROJECT_DIR || process.cwd())) return false;
   }
   const args = m[2].match(/'[^']*'|"[^"]*"|[^\s'"]+/g);
