@@ -107,7 +107,7 @@ function canonical(p) {
   }
 }
 
-// True if the file is committed in HEAD. If git cannot answer, treat it as applied (fail closed).
+// true if the file is committed in HEAD, false if not, null if git cannot answer.
 function isCommitted(rel) {
   try {
     const out = execFileSync("git", ["ls-tree", "--name-only", "HEAD", "--", rel], {
@@ -117,7 +117,7 @@ function isCommitted(rel) {
     });
     return out.trim() !== "";
   } catch {
-    return true;
+    return null;
   }
 }
 
@@ -146,10 +146,17 @@ const entryExists = (() => {
   }
 })();
 
+// A committed entry is protected even if it is missing from the working tree (a Write would recreate it with
+// other content). If git cannot answer, fail closed only for a file that exists, so a new migration stays allowed.
+const exists = entryExists || fs.existsSync(abs);
+const applied = (r) => {
+  const answers = [isCommitted(r), realInRepo ? isCommitted(realRel) : false];
+  return answers.includes(true) || (exists && answers.includes(null));
+};
 const rel = names
   .filter((n) => n.endsWith(".sql"))
   .map((n) => `db/migrations/${n}`) // repo path used for git and messages
-  .find((r) => (entryExists || fs.existsSync(abs)) && (isCommitted(r) || (realInRepo && isCommitted(realRel))));
+  .find(applied);
 
 if (rel) {
   block(
