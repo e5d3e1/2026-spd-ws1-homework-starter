@@ -34,23 +34,25 @@ function block(what, message) {
 // The one shell write we allow: `git [-C <project root>] checkout HEAD -- <paths in db/migrations>` as the whole command.
 // It restores committed content (the revert that check-migrations-diff.mjs asks for), so it cannot change a migration.
 // `-C` must name the project root itself, so paths resolve from the root whatever the shell's current directory is.
-// It is plain (no shell syntax) or single-quoted the way check-migrations-diff.mjs prints it: '...' pieces joined
-// by \' for an apostrophe in the path ('/tmp/O'\''Brien'); it is decoded before the comparison.
+// The -C value and the paths are plain (no shell syntax), double-quoted, or single-quoted the way
+// check-migrations-diff.mjs prints them: '...' pieces joined by \' for an apostrophe ('/tmp/O'\''Brien',
+// 'db/migrations/003_o'\''k.sql'); they are decoded before the checks.
 // No shell metacharacters, no newlines (a second command), no other revision than HEAD,
 // no `..`, and no name starting with `.` (bash expands `db/migrations/.*` to `db/migrations/..`).
+const decodeSingleQuoted = (s) => s.replace(/'([^']*)'|\\'/g, (_, piece) => piece ?? "'");
 function isRevertToHead(cmd) {
   const m =
-    /^[ \t]*git(?:[ \t]+-C[ \t]+((?:'[^'\n]*'|\\')+|[^\s'"$`\\;&|<>(){}*?~]+))?[ \t]+checkout[ \t]+HEAD[ \t]+--((?:[ \t]+(?:'[^'\n]*'|"[^"$`\\\n]*"|[^\s'"]+))+)\s*$/.exec(
+    /^[ \t]*git(?:[ \t]+-C[ \t]+((?:'[^'\n]*'|\\')+|[^\s'"$`\\;&|<>(){}*?~]+))?[ \t]+checkout[ \t]+HEAD[ \t]+--((?:[ \t]+(?:(?:'[^'\n]*'|\\')+|"[^"$`\\\n]*"|[^\s'"]+))+)\s*$/.exec(
       cmd,
     );
   if (!m) return false;
   if (m[1] !== undefined) {
-    const dir = /^['\\]/.test(m[1]) ? m[1].replace(/'([^']*)'|\\'/g, (_, piece) => piece ?? "'") : m[1];
+    const dir = /^['\\]/.test(m[1]) ? decodeSingleQuoted(m[1]) : m[1];
     if (!path.isAbsolute(dir) || canonical(dir) !== canonical(process.env.CLAUDE_PROJECT_DIR || process.cwd())) return false;
   }
-  const args = m[2].match(/'[^']*'|"[^"]*"|[^\s'"]+/g);
+  const args = m[2].match(/(?:'[^']*'|\\')+|"[^"]*"|[^\s'"]+/g);
   return args.every((a) => {
-    const p = a.replace(/^(['"])(.*)\1$/, "$2");
+    const p = /^['\\]/.test(a) ? decodeSingleQuoted(a) : a.replace(/^"(.*)"$/, "$1");
     if (a === p && /[;&|<>$`\\(){}]/.test(p)) return false; // unquoted shell syntax
     return /^(\.\/)?db\/migrations\/[^/.][^/]*$/.test(p) && !p.includes("..");
   });
@@ -76,7 +78,8 @@ if (payload?.tool_name === "Bash") {
     /\b(sed|perl|ruby)\b[^|;&]*\s(-[a-zA-Z]*i|--in-place)/, // in-place edit: sed -i, perl -pi, sed --in-place
     /\bfind\b[^|;&]*\s-(delete|exec|execdir|ok)\b/,
     /\b(tee|sponge|mv|cp|rm|truncate|dd|ln|install|touch|chmod)\b/i, // /i: a case-insensitive FS may resolve `Rm` to rm
-    /\bgit\b[^|;&]*\s(apply|mv|rm|restore|checkout|stash|clean|reset)\b/, // also after git -C/-c options
+    // also after git -C/-c options; update-index: --skip-worktree/--assume-unchanged hide changes from git diff
+    /\bgit\b[^|;&]*\s(apply|mv|rm|restore|checkout|stash|clean|reset|update-index)\b/,
   ];
   if (WRITE.some((re) => re.test(stripped))) {
     block(
@@ -149,12 +152,33 @@ const entryExists = (() => {
 // A committed entry is protected even if it is missing from the working tree (a Write would recreate it with
 // other content). If git cannot answer, fail closed only for a file that exists, so a new migration stays allowed.
 const exists = entryExists || fs.existsSync(abs);
+// On a case-insensitive FS (core.ignorecase) canonical() cannot restore the on-disk case of a missing file, and
+// `git ls-tree` matches case-sensitively, so `001_A.sql` would pass for a deleted `001_a.sql`; git would then
+// record the write as a change to 001_a.sql. Compare with the committed entries case-insensitively there.
+let committedLower;
+function committedIgnoringCase(r) {
+  if (committedLower === undefined) {
+    try {
+      const opts = { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
+      const ignoreCase = execFileSync("git", ["config", "--bool", "core.ignorecase"], opts).trim() === "true";
+      committedLower = ignoreCase
+        ? execFileSync("git", ["ls-tree", "-z", "--name-only", "HEAD", "--", "db/migrations/"], opts)
+            .split("\0")
+            .filter(Boolean)
+            .map((e) => e.toLowerCase())
+        : [];
+    } catch {
+      committedLower = []; // core.ignorecase unset (case-sensitive FS) or no git: the exact check decides
+    }
+  }
+  return committedLower.includes(r.toLowerCase());
+}
 const applied = (r) => {
   const answers = [isCommitted(r), realInRepo ? isCommitted(realRel) : false];
-  return answers.includes(true) || (exists && answers.includes(null));
+  return answers.includes(true) || committedIgnoringCase(r) || (exists && answers.includes(null));
 };
 const rel = names
-  .filter((n) => n.endsWith(".sql"))
+  .filter((n) => n.toLowerCase().endsWith(".sql"))
   .map((n) => `db/migrations/${n}`) // repo path used for git and messages
   .find(applied);
 
