@@ -6,7 +6,9 @@
 //      -> exit 2 with a revert instruction;
 //   2. if the command moved HEAD on the same branch (commit, amend, reset, rebase): the baseline -> HEAD diff
 //      changed a committed migration -> exit 2, stop and tell the user (history is theirs to fix).
-//   A branch switch is not checked: another branch may lack this branch's new migrations.
+//   A branch switch or a detached HEAD is not checked: another branch may lack this branch's new migrations.
+//   skip-worktree/assume-unchanged flags on migrations (they hide changes from git diff) are cleared and reported.
+//   Only *.sql files count, like lib/db.ts.
 // New files (added or untracked) are allowed. The tool already ran: this detects, it cannot prevent.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -60,17 +62,39 @@ if (baselineFile) {
   }
 }
 
+// Only *.sql files are migrations (lib/db.ts applies only those), the same scope as the Edit/Write check.
+const isMigration = (file) => file.endsWith(".sql");
+
 // --no-renames so a rename shows as D (+ A). -z: NUL-separated "status\0path\0", paths unquoted.
-// Returns [status, path] for every change except A (a new migration is allowed).
+// Returns [status, path] for every change to a migration except A (a new migration is allowed).
 function nonAdded(...revs) {
   const parts = git("diff", "--name-status", "--no-renames", "-z", ...revs, "--", "db/migrations")
     .split("\0")
     .filter(Boolean);
   const changed = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
-    if (parts[i] !== "A") changed.push([parts[i], parts[i + 1]]);
+    if (parts[i] !== "A" && isMigration(parts[i + 1])) changed.push([parts[i], parts[i + 1]]);
   }
   return changed;
+}
+
+// skip-worktree / assume-unchanged hide a working-tree change from `git diff`. `ls-files -v` tags such entries
+// with S (skip-worktree) or a lowercase letter (assume-unchanged). Clear the flags (index metadata only, the file
+// content is untouched) so the diff below sees the real state, and report them.
+let hidden = [];
+try {
+  hidden = git("ls-files", "-v", "-z", "--", "db/migrations")
+    .split("\0")
+    .filter((e) => /^(S|[a-z]) /.test(e))
+    .map((e) => e.slice(2))
+    .filter(isMigration);
+  if (hidden.length) {
+    // two calls: in one update-index call only one of these mark options takes effect (checked on git 2.54)
+    git("update-index", "--no-skip-worktree", "--", ...hidden);
+    git("update-index", "--no-assume-unchanged", "--", ...hidden);
+  }
+} catch {
+  // no git: the diff below exits 0
 }
 
 let changed;
@@ -82,7 +106,14 @@ try {
 
 const head = tryGit("rev-parse", "--verify", "HEAD");
 let committed = [];
-if (baseline?.head && head && baseline.head !== head && baseline.branch === tryGit("symbolic-ref", "-q", "HEAD")) {
+// Same named branch only: a detached HEAD (bisect, inspecting an old commit, rebase steps) has no branch to compare.
+if (
+  baseline?.head &&
+  baseline.branch &&
+  head &&
+  baseline.head !== head &&
+  baseline.branch === tryGit("symbolic-ref", "-q", "HEAD")
+) {
   try {
     committed = nonAdded(baseline.head, head);
   } catch {
@@ -90,12 +121,16 @@ if (baseline?.head && head && baseline.head !== head && baseline.branch === tryG
   }
 }
 
-if (changed.length === 0 && committed.length === 0) process.exit(0);
+if (hidden.length === 0 && changed.length === 0 && committed.length === 0) process.exit(0);
 
 const shellQuote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
 const list = (items) => items.map(([status, file]) => `${status} ${file}`).join(", ");
 try {
-  const what = [changed.length && `worktree ${list(changed)}`, committed.length && `HEAD ${list(committed)}`];
+  const what = [
+    hidden.length && `hidden-flag ${hidden.join(", ")}`,
+    changed.length && `worktree ${list(changed)}`,
+    committed.length && `HEAD ${list(committed)}`,
+  ];
   fs.appendFileSync(
     path.join(root, ".claude/hooks/block.log"),
     `${new Date().toISOString()} ${payload.hook_event_name ?? "PostToolUse"}:Bash ${what.filter(Boolean).join("; ")}\n`,
@@ -104,6 +139,12 @@ try {
   // logging is best-effort
 }
 const messages = [];
+if (hidden.length) {
+  messages.push(
+    `BLOCKED: a shell command set skip-worktree/assume-unchanged on migrations (${hidden.join(", ")}), which hides ` +
+      `changes from git. The hook cleared these flags. Do not set them on db/migrations again.`,
+  );
+}
 if (changed.length) {
   messages.push(
     `BLOCKED: applied migrations were changed by a shell command (${list(changed)}). Applied migrations are immutable. ` +
