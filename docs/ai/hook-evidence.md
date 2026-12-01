@@ -6,7 +6,9 @@ Hook: `.claude/hooks/protect-migrations.mjs`, wired in `.claude/settings.json` a
 It blocks (exit 2) any change to an applied `db/migrations/*.sql` (committed in `HEAD`); a new migration can be created
 and fixed until it is committed. The target's real directory is compared with the real `db/migrations` (both via `realpath`),
 so a symlink to a file or to the migrations directory does not bypass it.
-If git cannot answer, the hook blocks (fail closed).
+A committed migration that is missing from the working tree is blocked too (a `Write` would recreate it), also under
+another letter case when `core.ignorecase` is set. If git cannot answer, the hook blocks an existing file (fail closed)
+and allows a path that does not exist, so a new migration can still be created.
 
 Shell writes are covered by two more layers (sections 4-5):
 - the same hook also runs as `PreToolUse` on `Bash` and blocks a command that mentions `db/migrations` and looks like
@@ -17,6 +19,8 @@ Shell writes are covered by two more layers (sections 4-5):
   when a committed migration was modified, deleted or renamed, whatever tool did it (`python -c`, `patch`, a script).
   A `PreToolUse` run (`--baseline`) records `HEAD` first; if the command moved `HEAD` on the same branch (commit, amend,
   reset) and that changed a committed migration, it exits 2 and tells the agent to stop and report to the user.
+  It clears `skip-worktree`/`assume-unchanged` flags on migrations first (they hide changes from `git diff`) and reports
+  them; `PreToolUse` also blocks `git update-index` on `db/migrations`. Only `*.sql` files count, like `lib/db.ts`.
 
 ## 1. Live Claude Code session (hook active)
 
@@ -107,11 +111,15 @@ non-ASCII and `'`; the printed revert command was run and the check returned 0 a
 - The Bash heuristic is a pattern match, not a shell parser: a write that does not mention `migrations` (a script, a glob
   like `db/migr*`) or uses a tool it does not know passes `PreToolUse`. Layer 5 catches those.
 - `PostToolUse` detects after the command ran; it cannot undo. The file stays changed until the agent or a human runs the revert.
-- Commits are checked only within one agent `Bash` call (HEAD before → after on the same branch); commits made outside
-  the agent, or a branch switch, are not. Reviewers check the PR diff (merge base to PR head) against the remote
-  of the repo the PR targets, `<base>` (`origin` in the team repo, the upstream remote in a fork): after
-  `git fetch <base> main`, `git diff --name-status <base>/main...HEAD -- db/migrations` shows only `A` lines and
-  `git diff --summary <base>/main...HEAD -- db/migrations` no `mode 120000`.
+- A background job (`… &`, `nohup`) can change or commit a migration after the post-check of its `Bash` call has run;
+  the next call's baseline already includes that commit. Hooks cannot see work that outlives the call; the reviewer
+  check below catches it in the PR.
+- Commits are checked only within one agent `Bash` call (HEAD before → after on the same named branch); commits made
+  outside the agent, a branch switch or a detached HEAD are not. Reviewers compare the PR head with the fresh tip of
+  the target, `<base>/main` (`<base>` = `origin` in the team repo, the upstream remote in a fork; two dots, not the
+  merge base): after `git fetch <base> main`, `git diff --name-status --no-renames <base>/main HEAD -- db/migrations`
+  shows no `M`/`T` lines (`A` = new in the PR, `D` = not yet merged from the target) and
+  `git diff --summary <base>/main HEAD -- db/migrations` no `mode 120000`.
 - False positives: `cat > db/migrations/003_x.sql <<EOF` and read commands with unquoted write words (`grep -v install …`)
   are blocked; new migrations are created with the `Write` tool.
 - If a committed migration is a symlink to another file, an `Edit`/`Write` addressed directly to that target is blocked

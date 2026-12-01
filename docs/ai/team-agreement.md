@@ -24,12 +24,13 @@ No type is at L4 yet: we have no CI that gates merges, so nothing here earns "ag
 Shell edits of migrations: a `PreToolUse` check on `Bash` blocks write-like commands on `db/migrations`, and a
 `PostToolUse`/`PostToolUseFailure` check catches the rest after the command ran: `git diff` against `HEAD`, plus
 the commits the command added on the same branch (HEAD before → after, e.g. commit, amend or reset). It cannot see
-commits made outside the agent, so reviewers still check the PR diff (merge base to PR head) against the fresh base,
-not a local `main` that may be behind. `<base>` is the remote of the repo the PR targets (`origin` in the team repo,
-the upstream remote in a fork), the same in all three commands: after `git fetch <base> main`,
-`git diff --name-status <base>/main...HEAD -- db/migrations` shows only `A` lines, and
-`git diff --summary <base>/main...HEAD -- db/migrations` shows no `mode 120000` (a symlink) and no mode change
-(limits: `docs/ai/hook-evidence.md`).
+commits made outside the agent, so reviewers still compare the PR head with the fresh target tip (two dots, not the
+merge base: a migration the target added after the branch diverged would otherwise show as `A` even when edited).
+`<base>` is the remote of the repo the PR targets (`origin` in the team repo, the upstream remote in a fork), the same
+in all three commands: after `git fetch <base> main`, `git diff --name-status --no-renames <base>/main HEAD -- db/migrations`
+shows no `M` or `T` lines (every migration on the target is unchanged; `A` = new in the PR, `D` = on the target but
+not yet merged into the branch), and `git diff --summary <base>/main HEAD -- db/migrations` shows no `mode 120000`
+(a symlink) and no mode change (limits: `docs/ai/hook-evidence.md`).
 
 Permissions (`.claude/settings.json`) match the command text: `.env` is denied to the file tools, to commands that name it
 (`cat .env`) and to any Bash command containing `.env`; recursive `rm` and force push are denied in their common spellings
