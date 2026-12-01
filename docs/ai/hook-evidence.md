@@ -115,11 +115,12 @@ non-ASCII and `'`; the printed revert command was run and the check returned 0 a
   the next call's baseline already includes that commit. Hooks cannot see work that outlives the call; the reviewer
   check below catches it in the PR.
 - Commits are checked only within one agent `Bash` call (HEAD before → after on the same named branch); commits made
-  outside the agent, a branch switch or a detached HEAD are not. Reviewers compare the PR head with the fresh tip of
-  the target, `<base>/main` (`<base>` = `origin` in the team repo, the upstream remote in a fork; two dots, not the
-  merge base): after `git fetch <base> main`, `git diff --name-status --no-renames <base>/main HEAD -- db/migrations`
-  shows no `M`/`T` lines (`A` = new in the PR, `D` = not yet merged from the target) and
-  `git diff --summary <base>/main HEAD -- db/migrations` no `mode 120000`.
+  outside the agent, a branch switch or a detached HEAD are not. Reviewers run the PR check in
+  `docs/ai/team-agreement.md` (section 1): the branch must contain the fetched `<base>/main`
+  (`git merge-base --is-ancestor`), then `git diff --name-status --no-renames <base>/main HEAD -- db/migrations` shows
+  only `A` lines and `--summary` no `mode 120000`. Requiring an up-to-date branch makes the target tip and the merge
+  base the same commit, so an edit or deletion of any target migration shows as `M`/`D`, including one the target
+  added after the branch diverged.
 - False positives: `cat > db/migrations/003_x.sql <<EOF` and read commands with unquoted write words (`grep -v install …`)
   are blocked; new migrations are created with the `Write` tool.
 - If a committed migration is a symlink to another file, an `Edit`/`Write` addressed directly to that target is blocked
