@@ -31,3 +31,24 @@ describe("tasks", () => {
     expect(() => moveTask(db, t.id, "done")).toThrow(RuleViolation);
   });
 });
+
+describe("estimateHours (TASK-7)", () => {
+  it.each([1, 40])("accepts %j", (estimateHours) => {
+    expect(createTask(db, { title: "Estimate", estimateHours }).estimateHours).toBe(estimateHours);
+  });
+
+  it.each([0, 41, 1.5, "3", "abc"])("rejects %j and stores nothing", (estimateHours) => {
+    expect(() => createTask(db, { title: "Estimate", estimateHours })).toThrow(
+      new RuleViolation("estimateHours must be a whole number 1..40"),
+    );
+    expect(listTasks(db)).toHaveLength(0);
+  });
+
+  it("stores null when estimateHours is omitted", () => {
+    expect(createTask(db, { title: "Estimate" }).estimateHours).toBeNull();
+  });
+
+  it("treats an explicit null as omitted", () => {
+    expect(createTask(db, { title: "Estimate", estimateHours: null }).estimateHours).toBeNull();
+  });
+});
