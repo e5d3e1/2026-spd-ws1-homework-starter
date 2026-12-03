@@ -27,6 +27,16 @@ Small Next.js 16 + TypeScript app (tasks API, SQLite via `node:sqlite`). Node >=
 - Small, focused diffs. Run `npm test` and `npm run typecheck` before finishing.
 - Unsure about scope or a rule? Ask before changing it.
 
+## Commits
+<!-- owner: @e5d3e1 · why: walk back from any commit to its ticket, the agent's part and the proof that checks passed; the trace gate in CI enforces Refs and Evidence · review-by: 2027-03-03 -->
+Every commit of a traced change ends with trailers (last paragraph, one per line):
+- `Refs: <KEY>` — always, e.g. `Refs: TASK-7`. Branch `<KEY>-<slug>`, PR title starts with `<KEY>`.
+- `Assisted-by: <tool> (<model>)` — when an agent wrote or changed any part of the commit; omit for human-only commits.
+- `Evidence: docs/evidence/<KEY>/<slice>.md` — on the evidence commit: commands, outputs, exit codes and the SHA they ran on.
+
+Example: `git commit -m "Reject fractional estimates" --trailer "Refs: TASK-7" --trailer "Assisted-by: Claude Code (claude-opus-5-5)"`
+Check: `git log -1 --format="%(trailers)"`
+
 ## More
 - Team agreement and autonomy levels: `docs/ai/team-agreement.md`
 - Handoff notes: `docs/ai/handoff-template.md`
