@@ -121,8 +121,14 @@ non-ASCII and `'`; the printed revert command was run and the check returned 0 a
   only `A` lines and `--summary` no `mode 120000`. Requiring an up-to-date branch makes the target tip and the merge
   base the same commit, so an edit or deletion of any target migration shows as `M`/`D`, including one the target
   added after the branch diverged.
-- False positives: `cat > db/migrations/003_x.sql <<EOF` and read commands with unquoted write words (`grep -v install …`)
-  are blocked; new migrations are created with the `Write` tool.
+- False positives: `cat > db/migrations/003_x.sql <<EOF`, read commands with unquoted write words (`grep -v install …`)
+  and read-only copies out of the folder (`cp db/migrations/001_create_tasks.sql /tmp/copy.sql`,
+  `cat db/migrations/001_create_tasks.sql > /tmp/copy.sql`) are blocked; new migrations are created with the `Write`
+  tool, and a migration is read with the `Read` tool or `cat` without a redirect.
+- Deny rules in `.claude/settings.json` match flags and `.env` as separate words (`git push -f`, ` .env`, `/.env`),
+  so `git push --follow-tags`, a branch `…-fix` and `process.env` are not denied. Combined flags they miss
+  (`git push -uf`, `rm -vfr`) are not denied either; `git push` still hits the `ask` rule, `rm` falls back to the
+  current permission mode.
 - If a committed migration is a symlink to another file, an `Edit`/`Write` addressed directly to that target is blocked
   (the hook compares the target with the real path of every committed entry). A **shell** write to that target is not
   caught: the command need not mention `migrations`, and `git diff` sees the symlink unchanged. Restriction instead:
